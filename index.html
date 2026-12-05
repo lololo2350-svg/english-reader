@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="跟讀">
+<meta name="theme-color" content="#e62b1e">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>英文影片跟讀</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121212);--ink:light-dark(#151515,#ececec);--soft:light-dark(#606060,#a9a9a9);--line:light-dark(#e6e6e6,#2b2b2b);--red:#e62b1e;--tint:light-dark(#fff1ef,#2a1715);--card:light-dark(#fff,#1d1d1d)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",system-ui,sans-serif}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+header{background:var(--red);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));display:flex;gap:10px;align-items:center}
+header h1{font-size:19px;margin:0;line-height:1.25;font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+header button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:999px;padding:0 14px;min-height:38px;font-weight:600;flex:none;cursor:pointer}
+
+/* home */
+.hm{max-width:760px;margin:auto;padding:18px max(16px,env(safe-area-inset-left)) calc(40px + env(safe-area-inset-bottom))}
+.tip{background:var(--tint);border-radius:12px;padding:12px 14px;font-size:15px;margin-bottom:16px}
+.it{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;text-decoration:none;color:inherit}
+.it img{width:128px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--line);display:block}
+.it b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35;font-size:16px;font-weight:600}
+.it small{color:var(--soft);font-size:13px}
+.prog{height:3px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;background:var(--red)}
+.empty{color:var(--soft);padding:24px 0}
+
+/* reader */
+.wrap{max-width:1240px;margin:auto;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;align-items:start;padding:16px 16px 48px}
+.stage{position:sticky;top:12px}
+.vid{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
+.vid>div,.vid iframe{position:absolute;inset:0;width:100%;height:100%}
+.cap{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-height:96px}
+.cap .en{font-size:20px;line-height:1.5;margin:0}
+.cap .zh{font-size:16px;color:var(--soft);margin:4px 0 0}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ctl button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 14px;min-height:40px;cursor:pointer;font-size:15px;flex:none}
+.ctl button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.w{cursor:pointer;border-radius:4px;padding:1px 1px}
+.w.on{background:var(--red);color:#fff}
+@media(hover:hover){.w:hover{background:#ffd8d4;color:#151515}}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:10px 12px;border-radius:10px;border-left:4px solid transparent}
+.row.act{background:var(--tint);border-left-color:var(--red)}
+.row .t{border:0;background:none;color:var(--red);font-weight:600;font-size:14px;font-variant-numeric:tabular-nums;cursor:pointer;text-align:left;padding:2px 0;align-self:start;min-height:32px}
+.row .en{margin:0;font-size:17px}
+.row .zh{margin:2px 0 0;font-size:15px;color:var(--soft)}
+.row.sfx .en{font-style:italic;color:var(--soft);font-size:14px}
+.nozh .row .zh,.nozh .cap .zh{display:none}
+.note{font-size:13px;color:var(--soft);padding:0 12px 6px}
+@media(max-width:900px){
+  .wrap{grid-template-columns:minmax(0,1fr);gap:0;padding:0 0 calc(40px + env(safe-area-inset-bottom))}
+  .stage{top:0;z-index:4;background:var(--bg);padding-bottom:6px;box-shadow:0 6px 12px -10px rgba(0,0,0,.4)}
+  .vid{border-radius:0}
+  .cap{margin:8px 10px 0;padding:10px 12px;min-height:84px}
+  .cap .en{font-size:18px}.cap .zh{font-size:15px}
+  .ctl{flex-wrap:nowrap;overflow-x:auto;padding:0 10px;margin-top:8px;scrollbar-width:none}
+  .ctl::-webkit-scrollbar{display:none}
+  .ctl button{min-height:38px;font-size:14px}
+  .list{padding-top:6px}
+}
+
+.pop{position:fixed;z-index:20;width:min(340px,calc(100vw - 20px));background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:14px 16px;display:none}
+.pop.show{display:block}
+.pop h3{margin:0;font-size:22px;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;padding-right:30px}
+.pop .ph{order:3;flex-basis:100%;font-size:15px;color:var(--soft);font-weight:400}
+.pop .say{margin-left:auto;border:1px solid var(--line);background:none;border-radius:999px;width:40px;height:40px;cursor:pointer;flex:none;font-size:18px}
+.pop ul{margin:8px 0 0;padding-left:18px;font-size:15px}
+.pop .lm{margin:10px 0 0;font-size:14px;color:var(--soft);border-top:1px solid var(--line);padding-top:8px}
+.pop .src{font-size:12px;color:var(--soft);margin:8px 0 0}
+.pop .x{position:absolute;top:6px;right:8px;border:0;background:none;font-size:22px;cursor:pointer;width:36px;height:36px;color:var(--soft)}
+</style>
+</head>
+<body>
+<header><h1 id="hTitle">英文影片跟讀</h1><button id="bHome" hidden>← 清單</button></header>
+
+<main id="home" class="hm">
+  <p class="tip" id="tip" hidden>小技巧：點 Safari 下方的「分享」按鈕 →「加入主畫面」，以後就能像 App 一樣從主畫面打開。</p>
+  <div id="libList"><p class="empty">載入中…</p></div>
+</main>
+
+<div id="reader" hidden>
+  <div class="wrap">
+    <section class="stage">
+      <div class="vid"><div id="player"></div></div>
+      <div class="cap" aria-live="polite"><p class="en" id="capEn">按下播放，字幕會出現在這裡。</p><p class="zh" id="capZh"></p></div>
+      <div class="ctl">
+        <button id="bZh" aria-pressed="true">顯示中文</button>
+        <button id="bPause" aria-pressed="true">查字時暫停</button>
+        <button id="bLoop" aria-pressed="false">重複本句</button>
+        <button id="bPrev">⏮ 上一句</button>
+        <button id="bNext">下一句 ⏭</button>
+        <button id="bRate">速度 1×</button>
+      </div>
+    </section>
+    <section class="list"><p class="note" id="note"></p><div id="list"></div></section>
+  </div>
+</div>
+
+<div class="pop" id="pop" role="dialog" aria-label="單字解釋"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>{t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=String(t%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+s:m+':'+s};
+const words=s=>String(s).split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/).map((p,i)=>i%2?`<span class="w" data-w="${esc(p)}">${esc(p)}</span>`:esc(p)).join('');
+const getJ=async p=>{const r=await fetch(p+(p.includes('?')?'&':'?')+'t='+Date.now());if(!r.ok)throw new Error(r.status);return r.json()};
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent),standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+if(isIOS&&!standalone&&!store.get('tipDone',false))$('tip').hidden=false;
+$('tip').onclick=()=>{$('tip').hidden=true;store.set('tipDone',true)};
+
+/* ---------- home ---------- */
+async function loadLib(){
+  let L;try{L=await getJ('videos.json')}catch(e){$('libList').innerHTML='<p class="empty">讀不到影片清單。剛設定好的話，GitHub 需要 1～2 分鐘準備，請稍後重新整理。</p>';return}
+  const pos=store.get('pos',{});
+  $('libList').innerHTML=L.length?L.map(v=>{const p=pos[v.id];const pct=p&&p.d?Math.min(100,p.t/p.d*100):0;
+    return `<a class="it" href="?v=${encodeURIComponent(v.id)}" data-id="${esc(v.id)}"><img alt="" loading="lazy" src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg"><div><b>${esc(v.title)}</b><small>${esc(v.author)}${v.author?' · ':''}${esc(v.n)} 句</small>${pct?`<div class="prog"><i style="width:${pct.toFixed(0)}%"></i></div>`:''}</div></a>`}).join('')
+    :'<p class="empty">還沒有影片。在電腦上做好影片後，它會自動出現在這裡。</p>';
+}
+$('libList').addEventListener('click',e=>{const a=e.target.closest('.it');if(a){e.preventDefault();go(a.dataset.id)}});
+
+/* ---------- reader ---------- */
+let D=null,S=[],VID='',P=null,ready=false,cur=-1,loopI=-1,apiLoaded=false;
+function go(id){history.pushState(null,'','?v='+encodeURIComponent(id));route()}
+addEventListener('popstate',route);
+$('bHome').onclick=()=>{history.pushState(null,'',location.pathname);route()};
+
+async function route(){
+  closePop();
+  const id=new URLSearchParams(location.search).get('v');
+  if(!id){$('reader').hidden=true;$('home').hidden=false;$('bHome').hidden=true;$('hTitle').textContent='英文影片跟讀';document.title='英文影片跟讀';if(ready)P.pauseVideo();loadLib();return}
+  try{D=await getJ('v/'+encodeURIComponent(id)+'.json')}catch(e){history.replaceState(null,'',location.pathname);return route()}
+  S=D.s;VID=D.id;cur=-1;loopI=-1;
+  $('home').hidden=true;$('reader').hidden=false;$('bHome').hidden=false;
+  $('hTitle').textContent=D.title;document.title=D.title;
+  $('note').textContent=(D.kind==='auto'?'這部影片只有 YouTube 自動字幕，斷句可能不太準。':'')+'點英文單字看解釋；點時間跳到那一句。';
+  $('capEn').textContent='按下播放，字幕會出現在這裡。';$('capZh').textContent='';
+  $('list').innerHTML=S.map((r,i)=>`<div class="row${r[3]?' sfx':''}" id="r${i}"><button class="t" data-i="${i}">${fmt(r[0])}</button><div><p class="en">${r[3]?esc(r[1]):words(r[1])}</p>${r[2]?`<p class="zh">${esc(r[2])}</p>`:''}</div></div>`).join('');
+  scrollTo(0,0);
+  const start=Math.max(0,((store.get('pos',{})[VID]||{}).t||0)-2);
+  if(ready)P.cueVideoById({videoId:VID,startSeconds:start});
+  else if(!apiLoaded){apiLoaded=true;const tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';document.head.appendChild(tag)}
+}
+window.onYouTubeIframeAPIReady=()=>{
+  const start=Math.max(0,((store.get('pos',{})[VID]||{}).t||0)-2);
+  P=new YT.Player('player',{videoId:VID,playerVars:{rel:0,playsinline:1,cc_load_policy:0,start:Math.floor(start)},events:{onReady:()=>{ready=true;P.setPlaybackRate(rates[ri])}}});
+};
+
+const idxAt=t=>{let lo=0,hi=S.length-1,k=-1;while(lo<=hi){const m=(lo+hi)>>1;if(S[m][0]<=t+0.15){k=m;lo=m+1}else hi=m-1}return k};
+const speechIdx=(i,d)=>{let j=i;do{j+=d}while(S[j]&&S[j][3]);return S[j]?j:i};
+function show(i){
+  if(i===cur)return;
+  document.querySelector('.row.act')?.classList.remove('act');
+  cur=i;if(i<0)return;
+  const r=S[i],row=$('r'+i);if(!row)return;row.classList.add('act');
+  if(!r[3]){$('capEn').innerHTML=words(r[1]);$('capZh').textContent=r[2]}
+  const b=row.getBoundingClientRect(),top=document.querySelector('.stage').getBoundingClientRect().bottom;
+  if(!onW&&(b.top<top+10||b.bottom>innerHeight-40))row.scrollIntoView({block:'center',behavior:'smooth'});
+}
+function seek(i){if(!ready||!S[i])return;if($('bLoop').getAttribute('aria-pressed')==='true')loopI=i;P.seekTo(S[i][0],true);P.playVideo();cur=-2;show(i)}
+let lastSave=0;
+setInterval(()=>{
+  if(!ready||$('reader').hidden||!P.getCurrentTime)return;
+  const t=P.getCurrentTime();
+  if(loopI>=0&&S[loopI]){const end=S[loopI+1]?S[loopI+1][0]:1e9;if(t>=end-0.1){P.seekTo(S[loopI][0],true);return}}
+  show(idxAt(t));
+  if(Date.now()-lastSave>4000&&t>1){lastSave=Date.now();const pos=store.get('pos',{});pos[VID]={t,d:P.getDuration()||0};store.set('pos',pos)}
+},200);
+$('list').addEventListener('click',e=>{const b=e.target.closest('.t');if(b)seek(+b.dataset.i)});
+$('bPrev').onclick=()=>seek(speechIdx(Math.max(cur,0),-1));
+$('bNext').onclick=()=>seek(speechIdx(Math.max(cur,0),1));
+const tog=(b,f)=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);f&&f(on)};
+$('bZh').onclick=e=>tog(e.currentTarget,on=>document.body.classList.toggle('nozh',!on));
+$('bPause').onclick=e=>tog(e.currentTarget);
+$('bLoop').onclick=e=>tog(e.currentTarget,on=>{loopI=on?Math.max(cur,0):-1});
+const rates=[1,0.75,0.5,1.25];let ri=0;
+$('bRate').onclick=()=>{ri=(ri+1)%rates.length;$('bRate').textContent='速度 '+rates[ri]+'×';ready&&P.setPlaybackRate(rates[ri])};
+
+/* ---------- word popup ---------- */
+const pop=$('pop');let onW=null;const WC={};
+function lookup(w){
+  const g=(D&&D.g)||{},k=w.toLowerCase().replace(/’/g,"'");
+  if(g[k])return g[k];
+  for(const s of["'s","n't","'ll","'re","'ve","'d","'m"])if(k.endsWith(s)&&g[k.slice(0,-s.length)])return g[k.slice(0,-s.length)];
+  return null;
+}
+async function webLookup(w){
+  try{
+    const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&q='+encodeURIComponent(w));
+    const d=await r.json();const z=d[0].map(x=>x[0]).join('');return{t:z?[z]:[],g:1};
+  }catch(e){return{t:[]}}
+}
+function place(el){
+  const r=el.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight;
+  pop.style.left=Math.min(Math.max(10,r.left+r.width/2-pw/2),innerWidth-pw-10)+'px';
+  let y=r.bottom+8;if(y+ph>innerHeight-8)y=Math.max(8,r.top-ph-8);pop.style.top=y+'px';
+}
+function paint(w,g,el){
+  let h=`<button class="x" aria-label="關閉">×</button><h3>${esc(w)} <span class="ph">${g&&g.p?'/'+esc(g.p)+'/':''}</span><button class="say" aria-label="朗讀">🔊</button></h3>`;
+  if(!g)h+='<p class="src">查詢中…</p>';
+  else if(!g.t||!g.t.length)h+='<p class="src">查不到這個字。</p>';
+  else{
+    h+='<ul>'+g.t.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
+    if(g.l)h+=`<div class="lm">原形 <b>${esc(g.l)}</b> ${g.lp?'/'+esc(g.lp)+'/':''}<ul>${(g.lt||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+    if(g.g)h+='<p class="src">字典沒有，這是 Google 翻譯的結果（可能是人名或專有名詞）。</p>';
+    if(el&&!g.g&&/^[A-Z]/.test(w)&&w!=='I'&&el.parentNode.querySelector('.w')!==el)h+='<p class="src">這個字在句中大寫開頭，可能是人名、地名或專有名詞，意思不一定是上面這些。</p>';
+  }
+  pop.innerHTML=h;pop.classList.add('show');place(el);
+  pop.querySelector('.x').onclick=closePop;
+  pop.querySelector('.say').onclick=()=>say(w);
+}
+const AU=new Audio();
+function voiceSay(w){
+  try{const ss=window.speechSynthesis;if(!ss)return;
+    const vs=ss.getVoices(),v=vs.find(x=>/^en[-_]US/i.test(x.lang))||vs.find(x=>/^en/i.test(x.lang));
+    const u=new SpeechSynthesisUtterance(w);u.lang=v?v.lang:'en-US';if(v)u.voice=v;u.rate=.85;
+    ss.cancel();ss.speak(u)}catch(e){}
+}
+function say(w){
+  if(isIOS)return voiceSay(w);
+  let done=false;const fb=()=>{if(!done){done=true;voiceSay(w)}};
+  AU.onerror=fb;AU.onplaying=()=>{done=true};
+  AU.src='https://dict.youdao.com/dictvoice?type=2&audio='+encodeURIComponent(w.toLowerCase());
+  const p=AU.play();if(p&&p.catch)p.catch(fb);
+  setTimeout(()=>{if(!done&&AU.paused)fb()},1800);
+}
+try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}
+async function openPop(el){
+  const w=el.dataset.w;
+  onW?.classList.remove('on');onW=el;el.classList.add('on');
+  if(ready&&$('bPause').getAttribute('aria-pressed')==='true'&&P.getPlayerState()===1)P.pauseVideo();
+  const k=w.toLowerCase();
+  let g=WC[k]||lookup(w);
+  if(g)return paint(w,g,el);
+  paint(w,null,el);
+  WC[k]=await webLookup(w);
+  if(onW===el)paint(w,WC[k],el);
+}
+function closePop(){pop.classList.remove('show');onW?.classList.remove('on');onW=null}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('.w');
+  if(el){e.stopPropagation();onW===el?closePop():openPop(el);return}
+  if(!e.target.closest('.pop'))closePop();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
+addEventListener('scroll',()=>{if(onW)place(onW)},{passive:true});
+
+route();
+}
+</script>
+</body>
+</html>

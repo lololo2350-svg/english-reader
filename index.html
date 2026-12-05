@@ -35,6 +35,16 @@ header button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:
 .it small{color:var(--soft);font-size:13px}
 .prog{height:3px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;background:var(--red)}
 .empty{color:var(--soft);padding:24px 0}
+.add{display:flex;gap:8px}.add input{flex:1;min-height:48px;font-size:16px;padding:0 14px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+.add input:focus{border-color:var(--red);outline:none}
+.add button{min-height:48px;padding:0 20px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:700;flex:none;cursor:pointer}
+.add button:disabled{opacity:.6}
+.amsg{font-size:14px;margin:8px 0 4px;min-height:20px;color:var(--soft)}.amsg.err{color:var(--red);font-weight:600}
+.pq{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--tint);margin-bottom:8px;font-size:14px}
+.pq img{width:72px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;flex:none;background:var(--line)}
+.pq div{flex:1}.pq b{display:block;font-size:14px}.pq.bad b{color:var(--red)}
+.pq button{border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:34px;padding:0 12px;font-size:13px;flex:none;cursor:pointer}
+.nolink{font-size:13px;color:var(--soft);margin:0 0 8px}
 
 /* reader */
 .wrap{max-width:1240px;margin:auto;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;align-items:start;padding:16px 16px 48px}
@@ -86,6 +96,12 @@ header button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:
 
 <main id="home" class="hm">
   <p class="tip" id="tip" hidden>小技巧：點 Safari 下方的「分享」按鈕 →「加入主畫面」，以後就能像 App 一樣從主畫面打開。</p>
+  <section id="addBox" hidden>
+    <form class="add" id="addForm"><input id="addUrl" type="url" inputmode="url" placeholder="貼上 YouTube 網址…" aria-label="YouTube 網址" autocomplete="off"><button id="addBtn" type="submit">新增</button></form>
+    <p class="amsg" id="addMsg" aria-live="polite"></p>
+    <div id="pend"></div>
+  </section>
+  <p class="nolink" id="noLink" hidden>想在手機上新增影片？回電腦首頁，用 iPhone 掃那個 QR code 重新打開一次，再加入主畫面。</p>
   <div id="libList"><p class="empty">載入中…</p></div>
 </main>
 
@@ -118,31 +134,83 @@ const words=s=>String(s).split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/).map((p,i)=>i%2
 const getJ=async p=>{const r=await fetch(p+(p.includes('?')?'&':'?')+'t='+Date.now());if(!r.ok)throw new Error(r.status);return r.json()};
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
+/* ---------- 手機新增影片：授權碼與設定 ---------- */
+let TOK=null,CFG=null;
+{const m=location.hash.match(/[#&]t=([\w-]+)/);if(m){TOK=m[1];store.set('tok',TOK)}else TOK=store.get('tok',null)}
+const tail=()=>TOK?'#t='+TOK:'';
+const vidOf=s=>{s=(s||'').trim();if(/^[\w-]{11}$/.test(s))return s;const m=s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);return m?m[1]:null};
+const b64e=s=>btoa(unescape(encodeURIComponent(s))),b64d=s=>decodeURIComponent(escape(atob(s.replace(/\s/g,''))));
+async function gh(method,path,body){
+  const r=await fetch('https://api.github.com/repos/'+CFG.owner+'/'+CFG.repo+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+TOK,Accept:'application/vnd.github+json'},body:body?JSON.stringify(body):undefined});
+  if(r.status===404&&method==='GET')return null;
+  if(r.status===401)throw new Error('授權碼失效了，請用電腦首頁的 QR code 重新掃一次。');
+  if(!r.ok){const e=new Error('GitHub 錯誤 '+r.status);e.code=r.status;throw e}
+  return r.json();
+}
+async function readReq(){const d=await gh('GET','/contents/requests.json?ref=main');return d?{list:JSON.parse(b64d(d.content)||'[]'),sha:d.sha}:{list:[],sha:null}}
+async function writeReq(fn,msg){
+  for(let i=0;i<3;i++){
+    const {list,sha}=await readReq();const nl=fn(list);
+    try{await gh('PUT','/contents/requests.json',{message:msg,content:b64e(JSON.stringify(nl,null,0)),sha:sha||undefined,branch:'main'});return nl}
+    catch(e){if(e.code!==409&&e.code!==422)throw e;await new Promise(f=>setTimeout(f,800))}
+  }
+  throw new Error('同時有其他更新，請再試一次。');
+}
+let LIB=[],PEND=[];
+function paintPend(){
+  $('pend').innerHTML=PEND.map(r=>`<div class="pq${r.status==='error'?' bad':''}"><img alt="" src="https://i.ytimg.com/vi/${esc(r.id)}/mqdefault.jpg"><div><b>${r.status==='error'?'製作失敗':'等電腦製作中…'}</b>${r.status==='error'?esc(r.error||''):'電腦開著時約 1～3 分鐘；沒開的話，下次開機會自動處理。'}</div><button data-rm="${esc(r.id)}">${r.status==='error'?'移除':'取消'}</button></div>`).join('');
+}
+async function refreshPend(){
+  if(!TOK||!CFG)return;
+  try{const before=PEND.filter(r=>r.status==='pending').map(r=>r.id);PEND=(await readReq()).list;paintPend();
+    const done=before.filter(id=>!PEND.some(r=>r.id===id));
+    if(done.length){$('addMsg').className='amsg';$('addMsg').textContent='做好了！影片 1～2 分鐘內會出現在下面的清單。';setTimeout(loadLib,30000);setTimeout(loadLib,90000)}
+  }catch(e){$('addMsg').className='amsg err';$('addMsg').textContent=e.message}
+  clearTimeout(refreshPend.t);if(!$('home').hidden&&PEND.some(r=>r.status==='pending'))refreshPend.t=setTimeout(refreshPend,15000);
+}
+$('addForm').addEventListener('submit',async e=>{
+  e.preventDefault();const id=vidOf($('addUrl').value);
+  const m=(t,err)=>{$('addMsg').className='amsg'+(err?' err':'');$('addMsg').textContent=t};
+  if(!id)return m('看不懂這個網址，請貼 YouTube 影片網址。',1);
+  if(LIB.some(v=>v.id===id)){m('這部已經做好了，幫你打開。');return go(id)}
+  if(PEND.some(r=>r.id===id&&r.status==='pending'))return m('這部已經在等待清單裡了。');
+  $('addBtn').disabled=true;m('送出中…');
+  try{PEND=await writeReq(l=>[...l.filter(r=>r.id!==id),{id,url:$('addUrl').value.trim(),at:new Date().toISOString(),status:'pending'}],'手機新增 '+id);
+    $('addUrl').value='';m('已加入！電腦開著的話，一兩分鐘就會做好。');paintPend();refreshPend();
+  }catch(err){m(err.message,1)}
+  $('addBtn').disabled=false;
+});
+$('pend').addEventListener('click',async e=>{const b=e.target.closest('[data-rm]');if(!b)return;b.disabled=true;
+  try{PEND=await writeReq(l=>l.filter(r=>r.id!==b.dataset.rm),'手機移除 '+b.dataset.rm);paintPend()}catch(err){$('addMsg').className='amsg err';$('addMsg').textContent=err.message;b.disabled=false}});
+
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent),standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if(isIOS&&!standalone&&!store.get('tipDone',false))$('tip').hidden=false;
 $('tip').onclick=()=>{$('tip').hidden=true;store.set('tipDone',true)};
 
 /* ---------- home ---------- */
 async function loadLib(){
-  let L;try{L=await getJ('videos.json')}catch(e){$('libList').innerHTML='<p class="empty">讀不到影片清單。剛設定好的話，GitHub 需要 1～2 分鐘準備，請稍後重新整理。</p>';return}
+  if(!CFG){try{CFG=await getJ('config.json')}catch(e){}}
+  $('addBox').hidden=!(TOK&&CFG);$('noLink').hidden=!!(TOK&&CFG)||!CFG;
+  if(TOK&&CFG)refreshPend();
+  let L;try{L=LIB=await getJ('videos.json')}catch(e){$('libList').innerHTML='<p class="empty">讀不到影片清單。剛設定好的話，GitHub 需要 1～2 分鐘準備，請稍後重新整理。</p>';return}
   const pos=store.get('pos',{});
   $('libList').innerHTML=L.length?L.map(v=>{const p=pos[v.id];const pct=p&&p.d?Math.min(100,p.t/p.d*100):0;
-    return `<a class="it" href="?v=${encodeURIComponent(v.id)}" data-id="${esc(v.id)}"><img alt="" loading="lazy" src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg"><div><b>${esc(v.title)}</b><small>${esc(v.author)}${v.author?' · ':''}${esc(v.n)} 句</small>${pct?`<div class="prog"><i style="width:${pct.toFixed(0)}%"></i></div>`:''}</div></a>`}).join('')
+    return `<a class="it" href="?v=${encodeURIComponent(v.id)}${tail()}" data-id="${esc(v.id)}"><img alt="" loading="lazy" src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg"><div><b>${esc(v.title)}</b><small>${esc(v.author)}${v.author?' · ':''}${esc(v.n)} 句</small>${pct?`<div class="prog"><i style="width:${pct.toFixed(0)}%"></i></div>`:''}</div></a>`}).join('')
     :'<p class="empty">還沒有影片。在電腦上做好影片後，它會自動出現在這裡。</p>';
 }
 $('libList').addEventListener('click',e=>{const a=e.target.closest('.it');if(a){e.preventDefault();go(a.dataset.id)}});
 
 /* ---------- reader ---------- */
 let D=null,S=[],VID='',P=null,ready=false,cur=-1,loopI=-1,apiLoaded=false;
-function go(id){history.pushState(null,'','?v='+encodeURIComponent(id));route()}
+function go(id){history.pushState(null,'','?v='+encodeURIComponent(id)+tail());route()}
 addEventListener('popstate',route);
-$('bHome').onclick=()=>{history.pushState(null,'',location.pathname);route()};
+$('bHome').onclick=()=>{history.pushState(null,'',location.pathname+tail());route()};
 
 async function route(){
   closePop();
   const id=new URLSearchParams(location.search).get('v');
   if(!id){$('reader').hidden=true;$('home').hidden=false;$('bHome').hidden=true;$('hTitle').textContent='英文影片跟讀';document.title='英文影片跟讀';if(ready)P.pauseVideo();loadLib();return}
-  try{D=await getJ('v/'+encodeURIComponent(id)+'.json')}catch(e){history.replaceState(null,'',location.pathname);return route()}
+  try{D=await getJ('v/'+encodeURIComponent(id)+'.json')}catch(e){history.replaceState(null,'',location.pathname+tail());return route()}
   S=D.s;VID=D.id;cur=-1;loopI=-1;
   $('home').hidden=true;$('reader').hidden=false;$('bHome').hidden=false;
   $('hTitle').textContent=D.title;document.title=D.title;

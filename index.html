@@ -123,7 +123,7 @@ header button[aria-current=page]{background:#fff;color:var(--red)}
 .tabs{position:sticky;top:var(--hh);z-index:20;background:var(--bg);display:flex;gap:8px;padding:12px 0 10px;border-bottom:1px solid var(--line);align-items:center}
 .tabs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 18px;min-height:40px;cursor:pointer;font-size:15px}
 .tabs button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
-.tabs small{margin-left:auto;color:var(--soft);font-size:12px;text-align:right}
+.tabs small{margin-left:auto;max-width:12em;color:var(--soft);font-size:12px;text-align:right}
 .fc{padding:14px 0;border-bottom:1px solid var(--line)}
 .fc .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fc h3{margin:0;font-size:21px}
@@ -137,7 +137,7 @@ header button[aria-current=page]{background:#fff;color:var(--red)}
 mark{background:none;color:var(--red);font-weight:700}
 </style>
 <main id="favs" class="fv" hidden>
-  <div class="tabs"><button id="tW" aria-pressed="true">單字</button><button id="tP" aria-pressed="false">片語</button><small id="favSync"></small></div>
+  <div class="tabs"><button id="tW" aria-pressed="true">單字</button><button id="tP" aria-pressed="false">片語</button><small id="favSync"></small><button id="bSync" style="padding:0 12px">↻ 同步</button></div>
   <div id="favList"></div>
 </main>
 
@@ -158,6 +158,8 @@ mark{background:none;color:var(--red);font-weight:700}
 .pop .phb strong{font-size:18px}
 .pop .exs{margin:6px 0 0;font-size:15px;display:flex;gap:8px;align-items:flex-start}
 .pop .exs div{flex:1}.pop .exs .z{color:var(--soft);font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:#7a4fd6;border-radius:999px;padding:1px 8px;margin-right:6px;vertical-align:1px}
+.pop .sl{margin:8px 0 0;padding:8px 10px;background:light-dark(#f3eeff,#241c33);border-radius:10px;font-size:15px}
 .ib.on{background:var(--red);border-color:var(--red);color:#fff}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#151515;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
@@ -235,9 +237,15 @@ const favHas=id=>FAV.some(x=>x.id===id);
 async function favLoad(){
   try{
     if(LOCAL)FAV=await getJ('/api/fav');
-    else if(TOK&&CFG){await ensureBranch('data');FAV=(await readJ('favorites.json','data')).v}
+    else if(TOK&&await ensureCfg()){
+      await ensureBranch('data');
+      const remote=(await readJ('favorites.json','data')).v,ids=new Set(remote.map(x=>x.id));
+      const extra=FAV.filter(x=>!ids.has(x.id)&&!x.synced);  // 之前只存在手機上的收藏，補傳上去
+      FAV=extra.length?await writeJ('favorites.json','data',l=>{const s=new Set(l.map(x=>x.id));return[...l,...extra.filter(x=>!s.has(x.id))]},'合併手機上的收藏'):remote;
+      FAV.forEach(x=>x.synced=1);
+    }
     store.set('fav',FAV);
-  }catch(e){}
+  }catch(e){toast('收藏同步失敗：'+e.message)}
 }
 async function favToggle(item){
   const on=favHas(item.id),op=on?'remove':'add';
@@ -246,7 +254,7 @@ async function favToggle(item){
   const apply=l=>{l=l.filter(x=>x.id!==item.id);if(op==='add')l.unshift(item);return l};
   try{
     if(LOCAL){const r=await fetch('/api/fav',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,item})});if(r.ok){FAV=await r.json();store.set('fav',FAV)}}
-    else if(TOK&&CFG){FAV=await writeJ('favorites.json','data',apply,(op==='add'?'收藏 ':'取消收藏 ')+item.t);store.set('fav',FAV)}
+    else if(TOK&&await ensureCfg()){FAV=await writeJ('favorites.json','data',apply,(op==='add'?'收藏 ':'取消收藏 ')+item.t);FAV.forEach(x=>x.synced=1);store.set('fav',FAV)}
   }catch(e){toast('同步失敗，先存在這台裝置上')}
   return !on;
 }
@@ -258,12 +266,13 @@ function paintFav(){
   const L=FAV.filter(x=>x.k===favTab);
   $('tW').textContent='單字 '+FAV.filter(x=>x.k==='w').length;$('tP').textContent='片語 '+FAV.filter(x=>x.k==='p').length;
   $('tW').setAttribute('aria-pressed',favTab==='w');$('tP').setAttribute('aria-pressed',favTab==='p');
-  $('favSync').textContent=LOCAL?'存在電腦上（連結 GitHub 後也會同步到手機）':(TOK&&CFG?'已同步到 GitHub，電腦和手機都看得到':'只存在這台裝置');
+  $('favSync').textContent=LOCAL?'存在電腦上（連結 GitHub 後也會同步到手機）':(TOK&&CFG?'已同步到 GitHub，電腦和手機都看得到':'只存在這台裝置（用電腦首頁的 QR code 打開才會同步）');
   $('favList').innerHTML=L.length?L.map(x=>`<div class="fc"><div class="top"><h3>${esc(x.t)}</h3>${x.p?`<span class="pp">/${esc(x.p)}/</span>`:''}<span class="sp"></span><button class="ib" data-say="${esc(x.t)}" aria-label="朗讀">🔊</button><button class="ib" data-unfav="${esc(x.id)}" aria-label="取消收藏">✕</button></div>
     ${(x.m||[]).length?'<ul>'+x.m.map(m=>`<li>${esc(m)}</li>`).join('')+'</ul>':''}
     ${x.en?`<div class="ex"><p>${hl(x.en,x.t)} <button class="ib" data-say="${esc(x.en)}" aria-label="朗讀例句" style="height:30px;min-width:30px;font-size:13px">🔊</button></p>${x.zh?`<p class="z">${esc(x.zh)}</p>`:''}${x.v?`<a href="?v=${encodeURIComponent(x.v)}&t=${Math.floor(x.s||0)}${tail()}" data-go="${esc(x.v)}" data-s="${x.s||0}">▶ 回到影片這一句${x.title?'（'+esc(x.title)+'）':''}</a>`:''}</div>`:''}</div>`).join('')
     :`<p class="empty">還沒有收藏的${favTab==='w'?'單字':'片語'}。看影片時點單字，在跳出的視窗按 ☆ 就能收藏。</p>`;
 }
+$('bSync').onclick=async()=>{$('bSync').disabled=true;await favLoad();paintFav();$('bSync').disabled=false;toast('已同步')};
 $('tW').onclick=()=>{favTab='w';paintFav()};$('tP').onclick=()=>{favTab='p';paintFav()};
 $('favList').addEventListener('click',async e=>{
   const s=e.target.closest('[data-say]');if(s){say(s.dataset.say);return}
@@ -329,8 +338,9 @@ function sentHTML(i){
   }).join('');
 }
 function show(view){for(const v of['home','reader','favs'])$(v).hidden=v!==view}
+async function ensureCfg(){if(!CFG&&!LOCAL){try{CFG=await getJ('config.json')}catch(e){}}return CFG}
 async function route(){
-  closePop();
+  closePop();await ensureCfg();
   const q=new URLSearchParams(location.search),id=q.get('v');
   $('bFav').setAttribute('aria-current',q.get('fav')?'page':'false');
   if(q.get('fav')){
@@ -418,15 +428,18 @@ function place(el){
 }
 function ctx(si){const r=S[si];return{v:VID,title:D.title,s:r[0],en:r[1],zh:r[2]}}
 function wordItem(w,g,si){
-  const useL=g&&g.l&&(g.lt||[]).length,k=(useL?g.l:w).toLowerCase().replace(/’/g,"'");  // 收藏原形（went → go）
-  return{id:'w:'+k,k:'w',t:k,p:(useL?g.lp:g&&g.p)||'',m:(useL?g.lt:g&&g.t)||[],...ctx(si),at:Date.now()}}
-function phraseItem(key,si){return{id:'p:'+key,k:'p',t:key,p:'',m:(D.ph&&D.ph[key])||[],...ctx(si),at:Date.now()}}
+  const useL=g&&!g.s&&g.l&&(g.lt||[]).length,k=(useL?g.l:w).toLowerCase().replace(/’/g,"'");  // 收藏原形（went → go）
+  const sl=g&&g.s?['【'+g.s.c+'】'+g.s.m.join('；')]:[];
+  return{id:'w:'+k,k:'w',t:k,p:(useL?g.lp:g&&g.p)||'',m:[...sl,...((useL?g.lt:g&&g.t)||[])],...ctx(si),at:Date.now()}}
+function phraseItem(key,si){const tg=D.pht&&D.pht[key];return{id:'p:'+key,k:'p',t:key,p:'',m:((D.ph&&D.ph[key])||[]).map((x,i)=>tg&&!i?'【'+tg+'】'+x:x),...ctx(si),at:Date.now()}}
 function paint(st){
   const {w,g,el,si,ex}=st;
   let h=`<button class="x" aria-label="關閉">×</button><div class="hd"><h3>${esc(w)}${g&&g.p?`<span class="ph">/${esc(g.p)}/</span>`:''}</h3><button class="ib" data-say="${esc(w)}" aria-label="朗讀">🔊</button><button class="ib${g&&favHas(wordItem(w,g,si).id)?' on':''}" data-fw="1" aria-label="收藏單字">☆</button></div>`;
+  if(g&&g.s)h+=`<p class="sl"><span class="tag">${esc(g.s.c)}</span>${esc(g.s.m.join('；'))}</p>`;
   if(!g)h+='<p class="src">查詢中…</p>';
-  else if(!g.t||!g.t.length)h+='<p class="src">查不到這個字。</p>';
-  else{
+  else if((!g.t||!g.t.length)&&!g.s)h+='<p class="src">查不到這個字。</p>';
+  else if(g.t&&g.t.length){
+    if(g.s)h+='<p class="src" style="margin-top:8px">字典意思：</p>';
     h+='<ul>'+g.t.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
     if(g.l)h+=`<p class="lm">原形 <b>${esc(g.l)}</b> ${g.lp?'/'+esc(g.lp)+'/':''}：${esc((g.lt||[]).join('；'))}</p>`;
     if(g.g)h+='<p class="src">字典沒有，這是 Google 翻譯的結果（可能是人名或專有名詞）。</p>';
@@ -435,7 +448,8 @@ function paint(st){
   const phe=el&&el.closest('.phr');
   if(phe){
     const key=phe.dataset.ph,surf=[...phe.querySelectorAll('.w')].map(x=>x.dataset.w).join(' '),it=phraseItem(key,si);
-    h+=`<div class="sec"><b>片語</b><div class="phb"><div><strong>${esc(surf)}</strong>${surf.toLowerCase()!==key?`<span class="ph" style="display:inline;color:var(--soft);font-size:14px">（原形：${esc(key)}）</span>`:''}<ul>${((D.ph&&D.ph[key])||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><button class="ib" data-say="${esc(surf)}" aria-label="朗讀片語">🔊</button><button class="ib${favHas(it.id)?' on':''}" data-fp="${esc(key)}" aria-label="收藏片語">☆</button></div></div>`;
+    const tg=D.pht&&D.pht[key];
+    h+=`<div class="sec"><b>片語</b>${tg?` <span class="tag">${esc(tg)}</span>`:''}<div class="phb"><div><strong>${esc(surf)}</strong>${surf.toLowerCase()!==key?`<span class="ph" style="display:inline;color:var(--soft);font-size:14px">（原形：${esc(key)}）</span>`:''}<ul>${((D.ph&&D.ph[key])||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div><button class="ib" data-say="${esc(surf)}" aria-label="朗讀片語">🔊</button><button class="ib${favHas(it.id)?' on':''}" data-fp="${esc(key)}" aria-label="收藏片語">☆</button></div></div>`;
   }
   if(si!=null&&S[si]){
     const r=S[si];

@@ -175,7 +175,7 @@ const fmt=t=>{t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60)
 const getJ=async p=>{const r=await fetch(p+(p.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()};
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const toast=t=>{$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('show'),1800)};
-const TOKRE=/([A-Za-z]+(?:['’][A-Za-z]+)*)/;
+const TOKRE=/([A-Za-z]+(?:['’-][A-Za-z]+)*)/;  // sci-fi、long-term 這種有連字號的字算一個字
 
 /* 電腦本機模式（/viewer）或 GitHub 手機模式 */
 const LOCAL=/\/viewer\/?$/.test(location.pathname);
@@ -442,7 +442,7 @@ function paint(st){
     if(g.s)h+='<p class="src" style="margin-top:8px">字典意思：</p>';
     h+='<ul>'+g.t.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
     if(g.l)h+=`<p class="lm">原形 <b>${esc(g.l)}</b> ${g.lp?'/'+esc(g.lp)+'/':''}：${esc((g.lt||[]).join('；'))}</p>`;
-    if(g.g)h+='<p class="src">字典沒有，這是 Google 翻譯的結果（可能是人名或專有名詞）。</p>';
+    if(g.g)h+=w.includes('-')?'<p class="src">字典沒有這個連字號組合字，這是 Google 翻譯的結果。</p>':'<p class="src">字典沒有，這是 Google 翻譯的結果（可能是人名或專有名詞）。</p>';
     if(el&&!g.g&&/^[A-Z]/.test(w)&&w!=='I'&&el.closest('p').querySelector('.w')!==el)h+='<p class="src">這個字在句中大寫開頭，可能是人名、地名或專有名詞，意思不一定是上面這些。</p>';
   }
   const phe=el&&el.closest('.phr');
@@ -475,7 +475,7 @@ async function openPop(el){
   const k=w.toLowerCase();
   ST={w,el,si,g:WC[k]||lookup(w),ex:undefined};const my=ST;
   paint(ST);
-  if(!ST.g){WC[k]=await fetchWord(w);if(ST!==my)return;ST.g=WC[k];paint(ST)}
+  if(!ST.g||(!(ST.g.t&&ST.g.t.length)&&!ST.g.s)){WC[k]=await fetchWord(w);if(ST!==my)return;ST.g=WC[k];paint(ST)}
   const base=(ST.g&&ST.g.l)||k;
   const ex=await examples(base);if(ST!==my)return;ST.ex=ex;paint(ST);
 }
